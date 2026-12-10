@@ -27,6 +27,9 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+from datetime import datetime
+from numbers import Integral
 
 import pandas as pd
 import requests
@@ -116,25 +119,53 @@ def _bars_to_frame(rows: list[dict]) -> pd.DataFrame | None:
     return df
 
 
+def _window_start_bounds(start_date, end_date) -> dict[str, str]:
+    """Build the vendor's range filters for calendar dates or exact Unix nanoseconds."""
+    start = str(start_date)
+    try:
+        start = datetime.strptime(start, "%Y-%m-%d").date().isoformat()
+    except ValueError:
+        pass  # Preserve other vendor inputs, including exact nanosecond timestamps.
+    bounds = {"window_start.gte": start}
+    if end_date is None:
+        return bounds
+
+    if isinstance(end_date, Integral) or (
+        isinstance(end_date, str) and re.fullmatch(r"[+-]?[0-9]+", end_date)
+    ):
+        bounds["window_start.lte"] = str(end_date)
+        return bounds
+
+    end = pd.Timestamp(end_date)
+    if pd.isna(end):
+        raise ValueError("end_date must be a date, a timestamp, or None")
+    cutoff = exclusive_utc_end(end)
+    # A cutoff beyond the nanosecond timestamp range already includes every bar.
+    if cutoff is not None and cutoff <= pd.Timestamp.max.tz_localize("UTC"):
+        bounds["window_start.lt"] = cutoff.date().isoformat()
+    return bounds
+
+
 def get_price_data(symbol, start_date, end_date, config):
     """Fetch OHLCV bars for a single futures contract month from Polygon.
 
     ``symbol`` is a contract-month ticker (e.g. ``"ESM6"``). Returns a DataFrame
     with Open/High/Low/Close/Volume and a tz-aware DatetimeIndex, or ``None``.
-    ``end_date`` includes the whole UTC date of the bar's start. Use ``None`` for an open end.
+    A calendar end includes bars that start anywhere on that UTC date. A Unix
+    nanosecond bound is an exact inclusive instant. Use ``None`` for an open end.
     """
     url = f"{_BASE}/aggs/{symbol}"
     params = {
         "apiKey": _api_key(),
         "resolution": _resolution(config),
-        "window_start.gte": str(start_date),
         "order": "asc",
         "limit": _LIMIT,
     }
-    cutoff = exclusive_utc_end(end_date)
-    # A cutoff beyond the nanosecond timestamp range already includes every bar.
-    if cutoff is not None and cutoff <= pd.Timestamp.max.tz_localize("UTC"):
-        params["window_start.lt"] = cutoff.date().isoformat()
+    try:
+        params.update(_window_start_bounds(start_date, end_date))
+    except (ValueError, TypeError, OverflowError) as exc:
+        logger.warning("Invalid Polygon futures date range for '%s': %s", symbol, exc)
+        return None
 
     try:
         rows = _paginate(url, params)

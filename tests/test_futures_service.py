@@ -63,7 +63,10 @@ class TestEndDate:
         ("2026-12-2", {"window_start.lt": "2026-12-03"}),
         ("2026-12-03", {"window_start.lt": "2026-12-04"}),
         ("2026-12-31", {"window_start.lt": "2027-01-01"}),
+        ("2028-2-29", {"window_start.lt": "2028-03-01"}),
         (pd.Timestamp("2026-12-02 19:30-05:00"), {"window_start.lt": "2026-12-04"}),
+        (pd.Timestamp("2026-12-02 00:15+09:00"), {"window_start.lt": "2026-12-02"}),
+        ("2262-04-10", {"window_start.lt": "2262-04-11"}),
         (None, {}),
         (pd.Timestamp.max, {}),
         ("9999-12-31", {}),
@@ -77,6 +80,60 @@ class TestEndDate:
         params = get.call_args.kwargs["params"]
         bounds = {key: value for key, value in params.items() if key.startswith("window_start")}
         assert bounds == {"window_start.gte": start, **expected_upper}
+
+    @pytest.mark.parametrize("start, expected", [
+        ("2026-2-8", "2026-02-08"),
+        ("1796691600000000001", "1796691600000000001"),
+    ])
+    def test_lower_bound_with_unpadded_end(self, monkeypatch, start, expected):
+        monkeypatch.setenv("POLYGON_API_KEY", "k")
+        with patch.object(fs.requests, "get", return_value=_resp([])) as get:
+            fs.get_price_data("ESZ6", start, "2026-12-9", {"timeframe": "H"})
+
+        params = get.call_args.kwargs["params"]
+        assert params["window_start.gte"] == expected
+        assert params["window_start.lt"] == "2026-12-10"
+
+    @pytest.mark.parametrize("end", [1796691600000000001, "1796691600000000001"])
+    def test_native_nanosecond_end_keeps_its_exact_instant(self, monkeypatch, end):
+        monkeypatch.setenv("POLYGON_API_KEY", "k")
+        with patch.object(fs.requests, "get", return_value=_resp([])) as get:
+            fs.get_price_data("ESZ6", "2026-12-01", end, {"timeframe": "H"})
+
+        params = get.call_args.kwargs["params"]
+        assert params["window_start.lte"] == str(end)
+        assert "window_start.lt" not in params
+
+    @pytest.mark.parametrize("end", ["2026-02-30", "", pd.NaT])
+    def test_invalid_end_returns_no_data(self, monkeypatch, end):
+        monkeypatch.setenv("POLYGON_API_KEY", "k")
+        with patch.object(fs.requests, "get", return_value=_resp([])) as get:
+            assert fs.get_price_data("ESZ6", "2026-01-01", end, {"timeframe": "H"}) is None
+        get.assert_not_called()
+
+    def test_last_minute_on_second_page_but_not_next_midnight(self, monkeypatch):
+        monkeypatch.setenv("POLYGON_API_KEY", "k")
+        stamps = pd.DatetimeIndex(
+            ["2026-12-02 00:00", "2026-12-02 23:59", "2026-12-03 00:00"], tz="UTC"
+        )
+        cursor = "https://api.polygon.io/futures/v1/aggs/ESZ6?cursor=second"
+        second_page = []
+
+        def fetch_page(url, params):
+            if url == cursor:
+                return _resp(second_page)
+            eligible = stamps
+            if "window_start.lte" in params:
+                eligible = eligible[eligible <= pd.Timestamp(params["window_start.lte"], tz="UTC")]
+            if "window_start.lt" in params:
+                eligible = eligible[eligible < pd.Timestamp(params["window_start.lt"], tz="UTC")]
+            rows = [{"window_start": ts.value, "close": 100} for ts in eligible]
+            second_page.extend(rows[1:])
+            return _resp(rows[:1], next_url=cursor if second_page else None)
+
+        with patch.object(fs.requests, "get", side_effect=fetch_page):
+            df = fs.get_price_data("ESZ6", "2026-12-01", "2026-12-02", {"timeframe": "MIN"})
+        assert list(df.index) == list(stamps[:2])
 
 
 class TestParsing:
