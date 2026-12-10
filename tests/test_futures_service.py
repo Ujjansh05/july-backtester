@@ -57,6 +57,28 @@ class TestApiKey:
             fs.get_price_data("ESM6", "2023-01-01", "2023-02-01", _CFG)
 
 
+class TestEndDate:
+    @pytest.mark.parametrize("end_date, expected_upper", [
+        ("2026-12-02", {"window_start.lt": "2026-12-03"}),
+        ("2026-12-2", {"window_start.lt": "2026-12-03"}),
+        ("2026-12-03", {"window_start.lt": "2026-12-04"}),
+        ("2026-12-31", {"window_start.lt": "2027-01-01"}),
+        (pd.Timestamp("2026-12-02 19:30-05:00"), {"window_start.lt": "2026-12-04"}),
+        (None, {}),
+        (pd.Timestamp.max, {}),
+        ("9999-12-31", {}),
+    ])
+    def test_hourly_request_bounds(self, monkeypatch, end_date, expected_upper):
+        monkeypatch.setenv("POLYGON_API_KEY", "k")
+        start = "2026-12-01"
+        with patch.object(fs.requests, "get", return_value=_resp([])) as get:
+            fs.get_price_data("ESZ6", start, end_date, {"timeframe": "H"})
+
+        params = get.call_args.kwargs["params"]
+        bounds = {key: value for key, value in params.items() if key.startswith("window_start")}
+        assert bounds == {"window_start.gte": start, **expected_upper}
+
+
 class TestParsing:
     def test_nanosecond_epoch_and_settlement_price(self, monkeypatch):
         monkeypatch.setenv("POLYGON_API_KEY", "k")

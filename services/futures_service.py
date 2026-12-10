@@ -31,6 +31,8 @@ import os
 import pandas as pd
 import requests
 
+from ._date_range import exclusive_utc_end
+
 logger = logging.getLogger(__name__)
 
 _BASE = "https://api.polygon.io/futures/v1"
@@ -119,16 +121,21 @@ def get_price_data(symbol, start_date, end_date, config):
 
     ``symbol`` is a contract-month ticker (e.g. ``"ESM6"``). Returns a DataFrame
     with Open/High/Low/Close/Volume and a tz-aware DatetimeIndex, or ``None``.
+    ``end_date`` includes the whole UTC date of the bar's start. Use ``None`` for an open end.
     """
     url = f"{_BASE}/aggs/{symbol}"
     params = {
         "apiKey": _api_key(),
         "resolution": _resolution(config),
         "window_start.gte": str(start_date),
-        "window_start.lte": str(end_date),
         "order": "asc",
         "limit": _LIMIT,
     }
+    cutoff = exclusive_utc_end(end_date)
+    # A cutoff beyond the nanosecond timestamp range already includes every bar.
+    if cutoff is not None and cutoff <= pd.Timestamp.max.tz_localize("UTC"):
+        params["window_start.lt"] = cutoff.date().isoformat()
+
     try:
         rows = _paginate(url, params)
     except requests.exceptions.RequestException as e:
