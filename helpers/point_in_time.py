@@ -926,6 +926,8 @@ PIT_PARQUET_SECURITY_OVERRIDES: dict[str, list[tuple[str, str, str]]] = {
     "DNR": [(*_ALL, "DNRCQ-202009")],
     "DO": [("2004-01-01", "2021-04-23", "DOFSQ-202104")],
     "ENDP": [(*_ALL, "ENDPQ-202405")],
+    # Ensco became Valaris. Historical VAL-201705 belongs to Valspar.
+    "ESV": [("2007-01-01", "2016-03-29", "VALPQ-202104")],
     "FRC": [(*_ALL, "FRCB")],
     "FTR": [("2004-01-01", "2021-04-30", "FTRCQ-202104")],
     "MNK": [(*_ALL, "MNKKQ-202206")],

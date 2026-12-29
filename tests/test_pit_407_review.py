@@ -98,6 +98,18 @@ class TestRawTickerBeforeAlias:
 
 class TestOverrides:
 
+    @pytest.mark.parametrize("date", ["2007-01-31", "2013-01-02", "2015-06-30",
+                                      "2016-02-29", "2016-03-29"])
+    def test_ensco_is_not_valspar(self, date):
+        m = _map([("VAL-201705", "1990-01-02", "2017-05-31"),
+                  ("VALPQ-202104", "1990-01-02", "2021-04-27")])
+        assert resolve_security_id("ESV", date, m)[0] == "VALPQ-202104"
+        assert resolve_security_id("VAL", date, m)[0] == "VAL-201705"
+
+    def test_missing_ensco_history_does_not_fall_back_to_valspar(self):
+        m = _map([("VAL-201705", "1990-01-02", "2017-05-31")])
+        assert resolve_security_id("ESV", "2015-06-30", m)[0] is None
+
     def test_override_beats_the_tenure_heuristic(self):
         # ES 2009-2013: the tenure rule picks EnergySolutions (ES-201305); the
         # roster member was Northeast Utilities, now Eversource (live ES).
