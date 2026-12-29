@@ -73,3 +73,16 @@ def test_sortino_ignores_nan_bars():
     with_nan = pd.Series([0.02, np.nan, 0.02, 0.02, -0.02])
     assert calculations.calculate_sortino_ratio(with_nan, 0.0, 252) == pytest.approx(
         calculations.calculate_sortino_ratio(r, 0.0, 252), rel=1e-9)
+
+
+@pytest.mark.parametrize("loss", [-1e-9, -1e-7, -1e-4, -1e-200])
+def test_sortino_one_small_loss_is_finite(loss):
+    returns = pd.Series([loss] + [0.01] * 199)
+    expected = returns.mean() * np.sqrt(252) / (abs(loss) / np.sqrt(200))
+    actual = calculations.calculate_sortino_ratio(returns, 0.0, 252)
+    assert np.isfinite(actual)
+    assert actual == pytest.approx(expected)
+
+
+def test_sortino_without_any_downside_is_infinite():
+    assert calculations.calculate_sortino_ratio(pd.Series([0.01] * 200), 0.0, 252) == np.inf
