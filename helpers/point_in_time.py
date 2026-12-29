@@ -915,6 +915,8 @@ PIT_PARQUET_SECURITY_OVERRIDES: dict[str, list[tuple[str, str, str]]] = {
     # current-ticker-used-retroactively (wrong-company swaps)
     "ES": [("2004-01-01", "2015-02-28", "ES")],
     "LB": [("2004-01-01", "2021-08-02", "BBWI")],
+    # Monster Worldwide traded as MNST before Monster Beverage (formerly HANS).
+    "MNST": [("2005-12-19", "2008-11-07", "MWW-201610")],
     "SAF": [("2004-01-01", "2008-09-30", "SAF-200809")],
     "IVGN": [("2004-01-01", "2008-11-30", "LIFE-201402")],
     "BBT": [("2004-01-01", "2019-12-31", "TFC")],          # BB&T; raw BBT is a $1.4M/day stock

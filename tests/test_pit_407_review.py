@@ -80,6 +80,14 @@ class TestShareClasses:
 
 
 class TestRawTickerBeforeAlias:
+
+    @pytest.mark.parametrize("date", ["2005-12-19", "2007-06-29", "2008-11-07"])
+    def test_monster_worldwide_is_not_monster_beverage(self, date):
+        m = _map([("MNST", "2000-01-03", "2026-01-02"),
+                  ("MWW-201610", "2000-01-03", "2016-10-31")])
+        assert resolve_security_id("MNST", date, m)[0] == "MWW-201610"
+        assert resolve_security_id("HANS", "2008-06-30", m)[0] == "MNST"
+        assert resolve_security_id("MNST", "2012-01-09", m)[0] == "MNST"
     """SYMC (Symantec) must not become GEN-201212 (GenOn) via the GEN alias."""
 
     def _m(self):

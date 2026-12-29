@@ -27,6 +27,7 @@ Dates are GitHub release dates; v1.6.1 and v1.7.0, which have tags but no GitHub
 - **Polygon futures refuses start and end dates it can't use** (#589, #590). A direct reader call with a negative or microsecond end returned no bars with no warning, and `start_date=None` was sent to Polygon as the text `None`. A missing or unreadable start, and any numeric date that isn't an unsigned integer of at least 18 digits, now logs a warning and returns `None` with no request sent. `main.py` runs are unchanged.
 - **Building the membership masks for `pit:` and `rule:` portfolios no longer walks the whole schedule for every symbol and bar** (#651). `pit_members_on` rebuilt the list of change dates on each call. The masks are the same. With 783 change dates and 5,478 bars, a symbol's lookups go from about 50 ms to 1 ms.
   - **Tests:** `tests/test_point_in_time.py`.
+- **Nasdaq-100 point-in-time runs use Monster Worldwide for MNST** from 2005-12-19 through 2008-11-07 (#642). Later Monster Beverage history is unchanged.
 - **A one-strategy run no longer logs a correlation file it didn't write** (#608). With fewer than two strategies that have trades it now logs `Correlation matrix skipped`.
 - **`rule:` universes reuse the span index between runs** (#546). With `universe_span_cache` unset, every run re-read the footer of every corpus file. It now caches next to the corpus and rebuilds when the corpus changes; `False` turns it off. Renaming a corpus file (`BBB` to `BBB-200812`) now rebuilds the index too; `pit:` runs, which already cached, could keep the old name.
 
