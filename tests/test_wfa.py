@@ -574,3 +574,42 @@ class TestCompoundingNormalisation:
 
     def test_oos_pnl_pct_none_when_no_oos_trades(self):
         assert evaluate_wfa(_year_range_trades(2005, 2010, 1.0), [], 1e5)["oos_pnl_pct"] is None
+
+
+@pytest.mark.parametrize("extra_bar", [False, True])
+def test_split_bar_belongs_only_to_oos(extra_bar):
+    equity = [100_000., 110_000., 121_000.]
+    if extra_bar:
+        equity.append(121_000.)
+    idx = pd.date_range("2024-01-02", periods=len(equity))
+    curve = pd.Series(equity, index=idx)
+    is_ret = _total_pnl_pct([{"Profit": 10_000., "ExitDate": "2024-01-03"}], 100_000.,
+                            equity_curve=curve, window=(idx[0], idx[2]))
+    oos_ret = _total_pnl_pct([{"Profit": 11_000., "ExitDate": "2024-01-04"}], 100_000.,
+                             equity_curve=curve, window=(idx[2], idx[-1] + pd.Timedelta(days=1)))
+    assert is_ret == pytest.approx(0.10)
+    assert oos_ret == pytest.approx(0.10)
+    assert (1 + is_ret) * (1 + oos_ret) - 1 == pytest.approx(0.21)
+
+
+def test_last_bar_split_detects_sign_flip():
+    from helpers.wfa import evaluate_run_wfa
+
+    idx = pd.to_datetime(["2023-01-02", "2024-01-01", "2024-01-02"])
+    curve = pd.Series([100_000., 110_000., 99_000.], index=idx)
+    trades = ([{"Profit": 2_000., "ExitDate": "2024-01-01"}] * 5
+              + [{"Profit": -2_200., "ExitDate": "2024-01-02"}] * 5)
+    result = evaluate_run_wfa(trades, 100_000., "2024-01-02", "2023-01-02", "2024-01-02", curve)
+    assert result["oos_pnl_pct"] == pytest.approx(-0.10)
+    assert result["wfa_verdict"] == "Likely Overfitted"
+
+
+def test_explicit_final_oos_endpoint_keeps_last_close():
+    idx = pd.date_range("2024-01-02", periods=4)
+    curve = pd.Series([100_000., 110_000., 115_000., 121_000.], index=idx)
+    result = evaluate_wfa(
+        [{"Profit": 10_000., "ExitDate": "2024-01-03"}],
+        [{"Profit": 11_000., "ExitDate": "2024-01-05"}], 100_000.,
+        equity_curve=curve, is_window=(idx[0], idx[2]), oos_window=(idx[2], idx[-1]),
+    )
+    assert result["oos_pnl_pct"] == pytest.approx(0.10)

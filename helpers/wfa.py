@@ -185,13 +185,14 @@ def _total_pnl_pct(
     base:            Optional[float] = None,
     equity_curve:    Optional[pd.Series] = None,
     window:          Optional[tuple] = None,
+    *, include_last_bar: bool = False,
 ) -> Optional[float]:
     """Fractional return of one WFA bucket.
 
     * ``equity_curve`` + ``window`` given: ``E(window_end) / E(window_start) - 1``
-      (boundaries are the closes of the bar before each date; the final window
-      ending at/after the last curve bar uses the last value; a start before the
-      curve begins uses *initial_capital*).
+      Boundaries use the close before each date. Only OOS may include the last
+      bar when its timestamp equals the end. A start before the curve begins
+      uses *initial_capital* for the starting equity.
     * otherwise: ``sum(Profit) / base`` where *base* defaults to
       *initial_capital*; callers pass the realised equity at window start.
     """
@@ -204,8 +205,11 @@ def _total_pnl_pct(
             e0 = _curve_value_before(curve, start_ts)
             if e0 is None:
                 e0 = initial_capital
-            e1 = (float(curve.iloc[-1]) if end_ts >= curve.index[-1]
-                  else _curve_value_before(curve, end_ts))
+            last = curve.index[-1]
+            if end_ts > last or (include_last_bar and end_ts == last):
+                e1 = float(curve.iloc[-1])
+            else:
+                e1 = _curve_value_before(curve, end_ts)
             if e1 is not None and e0 > 0:
                 return e1 / e0 - 1
     denom = initial_capital if base is None else base
@@ -220,6 +224,7 @@ def _annualised_return(
     base:            Optional[float] = None,
     equity_curve:    Optional[pd.Series] = None,
     window:          Optional[tuple] = None,
+    *, include_last_bar: bool = False,
 ) -> Optional[float]:
     """Compound annualised return (CAGR) of one WFA bucket.
 
@@ -238,7 +243,9 @@ def _annualised_return(
         years = days / 365.25 if days >= 1 else None
     if years is None:
         return None
-    total_pnl_frac = _total_pnl_pct(trades, initial_capital, base, equity_curve, window)
+    total_pnl_frac = _total_pnl_pct(
+        trades, initial_capital, base, equity_curve, window, include_last_bar=include_last_bar,
+    )
     if total_pnl_frac is None or (1 + total_pnl_frac) <= 0:
         return None  # strategy went bust — CAGR undefined
     return (1 + total_pnl_frac) ** (1 / years) - 1
@@ -293,7 +300,9 @@ def evaluate_wfa(
     is_base  = initial_capital
     oos_base = initial_capital + sum(t["Profit"] for t in is_trades)
 
-    oos_pnl_pct = _total_pnl_pct(oos_trades, initial_capital, oos_base, equity_curve, oos_window)
+    oos_pnl_pct = _total_pnl_pct(
+        oos_trades, initial_capital, oos_base, equity_curve, oos_window, include_last_bar=True,
+    )
 
     # Not enough OOS or IS trades to issue a meaningful verdict
     if len(oos_trades) < _MIN_OOS_TRADES or len(is_trades) < _MIN_OOS_TRADES:
@@ -308,7 +317,9 @@ def evaluate_wfa(
 
     # --- Condition 2: severe annualised degradation ---
     is_ann  = _annualised_return(is_trades,  initial_capital, is_base,  equity_curve, is_window)
-    oos_ann = _annualised_return(oos_trades, initial_capital, oos_base, equity_curve, oos_window)
+    oos_ann = _annualised_return(
+        oos_trades, initial_capital, oos_base, equity_curve, oos_window, include_last_bar=True,
+    )
     if is_ann is not None and oos_ann is not None and is_ann > 0:
         degradation = (is_ann - oos_ann) / abs(is_ann)
         if degradation > 0.75:
